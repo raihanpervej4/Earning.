@@ -7,6 +7,8 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -39,10 +41,20 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk FF-Rewards-debug.apk
 
-      - name: Upload FF Rewards APK
+      - name: Upload FF Rewards APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: FF-Rewards-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: FF-Rewards-debug.apk
           retention-days: 90
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-build-${{ github.run_number }}
+          name: FF Rewards APK (Build #${{ github.run_number }})
+          body: Direct downloadable debug APK for FF Rewards.
+          files: FF-Rewards-debug.apk
+          make_latest: true
