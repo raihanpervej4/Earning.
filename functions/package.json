@@ -1,0 +1,12 @@
+{
+  "name": "ff-rewards-functions",
+  "description": "Production Firebase Cloud Functions (Gen 2) for FF Rewards by Raihan Sir",
+  "main": "index.js",
+  "engines": {
+    "node": "20"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.6.0",
+    "firebase-functions": "^6.0.1"
+  }
+}

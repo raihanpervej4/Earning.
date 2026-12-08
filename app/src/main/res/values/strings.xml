@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">FF Rewards</string>
+    <string name="developer_attribution">Created by Raihan Sir</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="tagline">Spin, Compete &amp; Claim Gaming Rewards</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_spin">Spin</string>
+    <string name="nav_leaderboard">Winners</string>
+    <string name="nav_rewards">Rewards</string>
+    <string name="nav_profile">Profile</string>
+    <string name="maintenance_title">Scheduled Maintenance</string>
+    <string name="blocked_account_title">Account Restricted</string>
+    <string name="blocked_account_message">Your account has been restricted by an administrator due to policy or security review.</string>
+</resources>

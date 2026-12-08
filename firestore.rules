@@ -1,0 +1,741 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Helpers
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email == 'raihanpervej7@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !((field) in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // ---------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // ---------------------------------------------------------
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['userId', 'email', 'createdAt']) &&
+             data.keys().hasOnly(['userId', 'email', 'grantedBy', 'createdAt']) &&
+             isValidId(data.userId) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             isValidOptionalString(data, 'grantedBy', 128) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+               'userId', 'displayName', 'email', 'referralCode',
+               'blocked', 'spinsUsedToday', 'lastSpinDateIst',
+               'checkinStreak', 'lastCheckinDateIst', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'displayName', 'email', 'photoUrl',
+               'referralCode', 'referredBy', 'ffUid', 'blocked',
+               'spinsUsedToday', 'lastSpinDateIst', 'checkinStreak',
+               'lastCheckinDateIst', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.userId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             isValidOptionalString(data, 'photoUrl', 500) &&
+             data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 24 &&
+             isValidOptionalString(data, 'referredBy', 128) &&
+             isValidOptionalString(data, 'ffUid', 32) &&
+             data.blocked is bool &&
+             data.spinsUsedToday is int && data.spinsUsedToday >= 0 && data.spinsUsedToday <= 50 &&
+             data.lastSpinDateIst is string && data.lastSpinDateIst.size() <= 16 &&
+             data.checkinStreak is int && data.checkinStreak >= 0 && data.checkinStreak <= 3650 &&
+             data.lastCheckinDateIst is string && data.lastCheckinDateIst.size() <= 16 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWallet(data) {
+      return data.keys().hasAll([
+               'userId', 'availableCoins', 'totalEarned', 'totalRedeemed',
+               'pendingCoins', 'todayEarned', 'todayDateIst', 'verifiedWinCoins',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'availableCoins', 'totalEarned', 'totalRedeemed',
+               'pendingCoins', 'todayEarned', 'todayDateIst', 'verifiedWinCoins',
+               'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.userId) &&
+             data.availableCoins is int && data.availableCoins >= 0 && data.availableCoins <= 100000000 &&
+             data.totalEarned is int && data.totalEarned >= 0 && data.totalEarned <= 100000000 &&
+             data.totalRedeemed is int && data.totalRedeemed >= 0 && data.totalRedeemed <= 100000000 &&
+             data.pendingCoins is int && data.pendingCoins >= 0 && data.pendingCoins <= 100000000 &&
+             data.todayEarned is int && data.todayEarned >= 0 && data.todayEarned <= 10000000 &&
+             data.todayDateIst is string && data.todayDateIst.size() <= 16 &&
+             data.verifiedWinCoins is int && data.verifiedWinCoins >= 0 && data.verifiedWinCoins <= 100000000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+               'userId', 'type', 'amount', 'verifiedForLeaderboard',
+               'reversed', 'status', 'referenceId', 'description', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'type', 'amount', 'verifiedForLeaderboard',
+               'reversed', 'status', 'referenceId', 'description', 'createdAt'
+             ]) &&
+             isValidId(data.userId) &&
+             data.type in ['SPIN', 'CHECKIN', 'REFERRAL', 'TASK', 'REDEEM_HOLD', 'REDEEM_REFUND', 'ADMIN_PROMO', 'ADMIN_DEDUCT'] &&
+             data.amount is int && data.amount >= -1000000 && data.amount <= 1000000 &&
+             data.verifiedForLeaderboard is bool &&
+             data.reversed is bool &&
+             data.status in ['COMPLETED', 'PENDING', 'REVERSED'] &&
+             data.referenceId is string && data.referenceId.size() >= 1 && data.referenceId.size() <= 128 &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 240 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidSpinConfig(data) {
+      return data.keys().hasAll(['dailySpinLimit', 'enabled', 'segments', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['dailySpinLimit', 'enabled', 'segments', 'createdAt', 'updatedAt']) &&
+             data.dailySpinLimit is int && data.dailySpinLimit >= 0 && data.dailySpinLimit <= 20 &&
+             data.enabled is bool &&
+             data.segments is list && data.segments.size() >= 2 && data.segments.size() <= 12 &&
+             data.segments[0] is map &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSpinRecord(data) {
+      return data.keys().hasAll(['userId', 'dateIst', 'spinIndex', 'rewardLabel', 'coinsWon', 'special', 'verified', 'createdAt']) &&
+             data.keys().hasOnly(['userId', 'dateIst', 'spinIndex', 'rewardLabel', 'coinsWon', 'special', 'verified', 'createdAt']) &&
+             isValidId(data.userId) &&
+             data.dateIst is string && data.dateIst.size() == 10 &&
+             data.spinIndex is int && data.spinIndex >= 1 && data.spinIndex <= 20 &&
+             data.rewardLabel is string && data.rewardLabel.size() >= 1 && data.rewardLabel.size() <= 60 &&
+             data.coinsWon is int && data.coinsWon >= 0 && data.coinsWon <= 1000 &&
+             data.special is bool &&
+             data.verified is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidDailyCheckin(data) {
+      return data.keys().hasAll(['userId', 'dateIst', 'streakDay', 'coinsAwarded', 'bonusAwarded', 'createdAt']) &&
+             data.keys().hasOnly(['userId', 'dateIst', 'streakDay', 'coinsAwarded', 'bonusAwarded', 'createdAt']) &&
+             isValidId(data.userId) &&
+             data.dateIst is string && data.dateIst.size() == 10 &&
+             data.streakDay is int && data.streakDay >= 1 && data.streakDay <= 7 &&
+             data.coinsAwarded is int && data.coinsAwarded >= 1 && data.coinsAwarded <= 500 &&
+             data.bonusAwarded is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidReferral(data) {
+      return data.keys().hasAll(['referrerId', 'referredUserId', 'referredUserName', 'referralCode', 'rewardCoins', 'status', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['referrerId', 'referredUserId', 'referredUserName', 'referralCode', 'rewardCoins', 'status', 'createdAt', 'updatedAt']) &&
+             isValidId(data.referrerId) &&
+             isValidId(data.referredUserId) &&
+             data.referrerId != data.referredUserId &&
+             data.referredUserName is string && data.referredUserName.size() >= 1 && data.referredUserName.size() <= 60 &&
+             data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 24 &&
+             data.rewardCoins is int && data.rewardCoins >= 0 && data.rewardCoins <= 1000 &&
+             data.status in ['VERIFIED', 'FLAGGED', 'PENDING'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReferralCodeLookup(data) {
+      return data.keys().hasAll(['code', 'ownerUid', 'ownerName', 'createdAt']) &&
+             data.keys().hasOnly(['code', 'ownerUid', 'ownerName', 'createdAt']) &&
+             data.code is string && data.code.size() >= 4 && data.code.size() <= 24 &&
+             isValidId(data.ownerUid) &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidTaskItem(data) {
+      return data.keys().hasAll(['title', 'description', 'category', 'rewardCoins', 'actionLabel', 'active', 'maxCompletionsPerUser', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['title', 'description', 'category', 'rewardCoins', 'actionLabel', 'active', 'maxCompletionsPerUser', 'createdAt', 'updatedAt']) &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+             data.description is string && data.description.size() >= 2 && data.description.size() <= 300 &&
+             data.category in ['DAILY', 'SPECIAL', 'CUSTOM'] &&
+             data.rewardCoins is int && data.rewardCoins >= 1 && data.rewardCoins <= 5000 &&
+             data.actionLabel is string && data.actionLabel.size() >= 1 && data.actionLabel.size() <= 40 &&
+             data.active is bool &&
+             data.maxCompletionsPerUser is int && data.maxCompletionsPerUser >= 1 && data.maxCompletionsPerUser <= 100 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTaskCompletion(data) {
+      return data.keys().hasAll(['userId', 'taskId', 'taskTitle', 'coinsAwarded', 'dateIst', 'verified', 'createdAt']) &&
+             data.keys().hasOnly(['userId', 'taskId', 'taskTitle', 'coinsAwarded', 'dateIst', 'verified', 'createdAt']) &&
+             isValidId(data.userId) &&
+             isValidId(data.taskId) &&
+             data.taskTitle is string && data.taskTitle.size() >= 1 && data.taskTitle.size() <= 100 &&
+             data.coinsAwarded is int && data.coinsAwarded >= 1 && data.coinsAwarded <= 5000 &&
+             data.dateIst is string && data.dateIst.size() == 10 &&
+             data.verified is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidRewardItem(data) {
+      return data.keys().hasAll(['title', 'subtitle', 'category', 'subcategory', 'requiredCoins', 'imageKey', 'available', 'stockCount', 'featured', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['title', 'subtitle', 'category', 'subcategory', 'requiredCoins', 'imageKey', 'available', 'stockCount', 'featured', 'createdAt', 'updatedAt']) &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+             data.subtitle is string && data.subtitle.size() >= 1 && data.subtitle.size() <= 200 &&
+             data.category in ['FREE_FIRE', 'GIFT_CARDS'] &&
+             data.subcategory in ['DIAMONDS', 'WEEKLY_MEMBERSHIP', 'MONTHLY_MEMBERSHIP', 'GOOGLE_PLAY'] &&
+             data.requiredCoins is int && data.requiredCoins >= 10 && data.requiredCoins <= 10000000 &&
+             data.imageKey in ['diamonds', 'membership', 'giftcard'] &&
+             data.available is bool &&
+             data.stockCount is int && data.stockCount >= 0 && data.stockCount <= 1000000 &&
+             data.featured is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRedeemRequest(data) {
+      return data.keys().hasAll([
+               'requestCode', 'userId', 'userName', 'rewardId', 'rewardTitle',
+               'rewardCategory', 'coinsSpent', 'deliveryTarget', 'status',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'requestCode', 'userId', 'userName', 'rewardId', 'rewardTitle',
+               'rewardCategory', 'coinsSpent', 'deliveryTarget', 'status',
+               'adminNote', 'createdAt', 'updatedAt'
+             ]) &&
+             data.requestCode is string && data.requestCode.size() >= 6 && data.requestCode.size() <= 32 &&
+             isValidId(data.userId) &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 60 &&
+             isValidId(data.rewardId) &&
+             data.rewardTitle is string && data.rewardTitle.size() >= 2 && data.rewardTitle.size() <= 100 &&
+             data.rewardCategory in ['FREE_FIRE', 'GIFT_CARDS'] &&
+             data.coinsSpent is int && data.coinsSpent >= 10 && data.coinsSpent <= 10000000 &&
+             data.deliveryTarget is string && data.deliveryTarget.size() >= 3 && data.deliveryTarget.size() <= 120 &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED', 'COMPLETED'] &&
+             isValidOptionalString(data, 'adminNote', 300) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll(['userId', 'periodKey', 'displayName', 'verifiedCoinsWon', 'excluded', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'periodKey', 'displayName', 'photoUrl', 'verifiedCoinsWon', 'excluded', 'createdAt', 'updatedAt']) &&
+             isValidId(data.userId) &&
+             data.periodKey is string && data.periodKey.size() >= 4 && data.periodKey.size() <= 24 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             isValidOptionalString(data, 'photoUrl', 500) &&
+             data.verifiedCoinsWon is int && data.verifiedCoinsWon >= 0 && data.verifiedCoinsWon <= 100000000 &&
+             data.excluded is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminSettings(data) {
+      return data.keys().hasAll([
+               'maintenanceMode', 'maintenanceMessage', 'spinEnabled', 'checkinEnabled',
+               'referralsEnabled', 'tasksEnabled', 'redeemEnabled', 'referralRewardCoins',
+               'dailyCheckinBaseCoins', 'appVersion', 'announcementBanner', 'emergencyStop',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'maintenanceMode', 'maintenanceMessage', 'spinEnabled', 'checkinEnabled',
+               'referralsEnabled', 'tasksEnabled', 'redeemEnabled', 'referralRewardCoins',
+               'dailyCheckinBaseCoins', 'appVersion', 'announcementBanner', 'emergencyStop',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.maintenanceMode is bool &&
+             data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300 &&
+             data.spinEnabled is bool &&
+             data.checkinEnabled is bool &&
+             data.referralsEnabled is bool &&
+             data.tasksEnabled is bool &&
+             data.redeemEnabled is bool &&
+             data.referralRewardCoins is int && data.referralRewardCoins >= 0 && data.referralRewardCoins <= 1000 &&
+             data.dailyCheckinBaseCoins is int && data.dailyCheckinBaseCoins >= 1 && data.dailyCheckinBaseCoins <= 500 &&
+             data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 24 &&
+             data.announcementBanner is string && data.announcementBanner.size() <= 300 &&
+             data.emergencyStop is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['targetUserId', 'title', 'message', 'category', 'read', 'createdAt']) &&
+             data.keys().hasOnly(['targetUserId', 'title', 'message', 'category', 'read', 'createdAt']) &&
+             isValidId(data.targetUserId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+             data.category in ['ANNOUNCEMENT', 'REWARD_UPDATE', 'SYSTEM'] &&
+             data.read is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+             data.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+             isValidId(data.actorUid) &&
+             data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 160 &&
+             data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+             data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 60 &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             data.details is string && data.details.size() <= 500 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // ---------------------------------------------------------
+    // 1. Admins Registry
+    // ---------------------------------------------------------
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidAdminRecord(incoming()) && incoming().userId == userId;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // ---------------------------------------------------------
+    // 2. Users (PII Strictly Isolated)
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().blocked == false &&
+                       incoming().spinsUsedToday == 0 &&
+                       incoming().checkinStreak == 0;
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (
+                           isOwner(userId) &&
+                           existing().blocked == false &&
+                           incoming().blocked == false &&
+                           incoming().email == existing().email &&
+                           incoming().referralCode == existing().referralCode &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'photoUrl', 'ffUid', 'referredBy',
+                             'spinsUsedToday', 'lastSpinDateIst',
+                             'checkinStreak', 'lastCheckinDateIst', 'updatedAt'
+                           ]) &&
+                           (!('referredBy' in existing()) || incoming().referredBy == existing().referredBy)
+                         )
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ---------------------------------------------------------
+    // 3. Wallets (Atomic Bounds + Admin Override)
+    // ---------------------------------------------------------
+    match /wallets/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidWallet(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().availableCoins == 0 &&
+                       incoming().totalEarned == 0 &&
+                       incoming().totalRedeemed == 0 &&
+                       incoming().pendingCoins == 0 &&
+                       incoming().todayEarned == 0 &&
+                       incoming().verifiedWinCoins == 0;
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidWallet(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (
+                           isOwner(userId) &&
+                           get(/databases/$(database)/documents/users/$(userId)).data.blocked == false &&
+                           (
+                             // Action A: Verified Earning (Spin / Check-in / Task / Referral) bounded <= 500 coins per atomic tx
+                             (
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'availableCoins', 'totalEarned', 'todayEarned', 'todayDateIst', 'verifiedWinCoins', 'updatedAt'
+                               ]) &&
+                               incoming().availableCoins >= existing().availableCoins &&
+                               incoming().availableCoins - existing().availableCoins <= 500 &&
+                               incoming().totalEarned - existing().totalEarned == incoming().availableCoins - existing().availableCoins &&
+                               incoming().verifiedWinCoins - existing().verifiedWinCoins == incoming().availableCoins - existing().availableCoins
+                             ) ||
+                             // Action B: Atomic Redemption Reservation (moves available -> pending)
+                             (
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'availableCoins', 'pendingCoins', 'updatedAt'
+                               ]) &&
+                               incoming().availableCoins < existing().availableCoins &&
+                               existing().availableCoins - incoming().availableCoins == incoming().pendingCoins - existing().pendingCoins
+                             )
+                           )
+                         ) ||
+                         // Action C: Referrer receives bounded verified referral bonus when a new user claims their referral code
+                         (
+                           isSignedIn() &&
+                           request.auth.uid != userId &&
+                           existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+                           getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerId == userId &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'availableCoins', 'totalEarned', 'todayEarned', 'todayDateIst', 'verifiedWinCoins', 'updatedAt'
+                           ]) &&
+                           incoming().availableCoins > existing().availableCoins &&
+                           incoming().availableCoins - existing().availableCoins <= 500 &&
+                           incoming().totalEarned - existing().totalEarned == incoming().availableCoins - existing().availableCoins &&
+                           incoming().verifiedWinCoins - existing().verifiedWinCoins == incoming().availableCoins - existing().availableCoins
+                         )
+                       );
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 4. Transactions Ledger
+    // ---------------------------------------------------------
+    match /transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(txId) && isValidTransaction(incoming()) && (
+        isAdmin() ||
+        (
+          incoming().userId == request.auth.uid &&
+          incoming().type in ['SPIN', 'CHECKIN', 'REFERRAL', 'TASK', 'REDEEM_HOLD'] &&
+          incoming().reversed == false &&
+          incoming().amount >= -1000000 && incoming().amount <= 500
+        ) ||
+        (
+          incoming().type == 'REFERRAL' &&
+          incoming().reversed == false &&
+          incoming().amount > 0 && incoming().amount <= 500 &&
+          existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+          getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerId == incoming().userId
+        )
+      );
+
+      allow update: if isAdmin() && isValidId(txId) && isValidTransaction(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['reversed', 'status', 'verifiedForLeaderboard']);
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 5. Spin Config
+    // ---------------------------------------------------------
+    match /spin_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId) && (configId == 'default' || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(configId) && isValidSpinConfig(incoming());
+      allow update: if isAdmin() && isValidId(configId) && isValidSpinConfig(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['dailySpinLimit', 'enabled', 'segments', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 6. Spin History (Deterministic ID prevents duplicates)
+    // ---------------------------------------------------------
+    match /spin_history/{spinId} {
+      allow get: if isSignedIn() && isValidId(spinId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(spinId) && isValidSpinRecord(incoming()) && (
+        isAdmin() ||
+        (
+          incoming().userId == request.auth.uid &&
+          incoming().verified == true &&
+          incoming().coinsWon <= 500
+        )
+      );
+      allow update, delete: if isAdmin() && isValidId(spinId);
+    }
+
+    // ---------------------------------------------------------
+    // 7. Daily Check-Ins (Deterministic ID prevents duplicates)
+    // ---------------------------------------------------------
+    match /daily_checkins/{checkinId} {
+      allow get: if isSignedIn() && isValidId(checkinId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(checkinId) && isValidDailyCheckin(incoming()) && (
+        isAdmin() ||
+        (incoming().userId == request.auth.uid && incoming().coinsAwarded <= 500)
+      );
+      allow update, delete: if isAdmin() && isValidId(checkinId);
+    }
+
+    // ---------------------------------------------------------
+    // 8. Referrals & Referral Code Lookup
+    // ---------------------------------------------------------
+    match /referrals/{referralId} {
+      allow get: if isSignedIn() && isValidId(referralId) &&
+                    (resource.data.referrerId == request.auth.uid || resource.data.referredUserId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.referrerId == request.auth.uid || resource.data.referredUserId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(referralId) &&
+                       isValidReferral(incoming()) &&
+                       referralId == request.auth.uid &&
+                       incoming().referredUserId == request.auth.uid &&
+                       incoming().status == 'VERIFIED' &&
+                       exists(/databases/$(database)/documents/referral_codes/$(incoming().referralCode));
+
+      allow update: if isAdmin() && isValidId(referralId) && isValidReferral(incoming()) &&
+                       incoming().referrerId == existing().referrerId &&
+                       incoming().referredUserId == existing().referredUserId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rewardCoins', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    match /referral_codes/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(code) && isValidReferralCodeLookup(incoming()) &&
+                       incoming().code == code &&
+                       incoming().ownerUid == request.auth.uid;
+      allow update, delete: if isAdmin() && isValidId(code);
+    }
+
+    // ---------------------------------------------------------
+    // 9. Tasks & Task Completions
+    // ---------------------------------------------------------
+    match /tasks/{taskId} {
+      allow get: if isSignedIn() && isValidId(taskId) && (resource.data.active == true || isAdmin());
+      allow list: if isSignedIn() && (resource.data.active == true || isAdmin());
+      allow create: if isAdmin() && isValidId(taskId) && isValidTaskItem(incoming());
+      allow update: if isAdmin() && isValidId(taskId) && isValidTaskItem(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'description', 'category', 'rewardCoins', 'actionLabel', 'active', 'maxCompletionsPerUser', 'updatedAt'
+                       ]);
+      allow delete: if isAdmin() && isValidId(taskId);
+    }
+
+    match /task_completions/{completionId} {
+      allow get: if isSignedIn() && isValidId(completionId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+                       isValidId(completionId) &&
+                       isValidTaskCompletion(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().verified == true &&
+                       exists(/databases/$(database)/documents/tasks/$(incoming().taskId));
+      allow update, delete: if isAdmin() && isValidId(completionId);
+    }
+
+    // ---------------------------------------------------------
+    // 10. Rewards Catalog & Redeem Requests
+    // ---------------------------------------------------------
+    match /rewards/{rewardId} {
+      allow get: if isSignedIn() && isValidId(rewardId) && (resource.data.available == true || isAdmin());
+      allow list: if isSignedIn() && (resource.data.available == true || isAdmin());
+      allow create: if isAdmin() && isValidId(rewardId) && isValidRewardItem(incoming());
+      allow update: if isAdmin() && isValidId(rewardId) && isValidRewardItem(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'subtitle', 'category', 'subcategory', 'requiredCoins',
+                         'imageKey', 'available', 'stockCount', 'featured', 'updatedAt'
+                       ]);
+      allow delete: if isAdmin() && isValidId(rewardId);
+    }
+
+    match /redeem_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidRedeemRequest(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       exists(/databases/$(database)/documents/rewards/$(incoming().rewardId));
+
+      // Terminal state locking: COMPLETED and REJECTED cannot be altered by regular users; only Admins process statuses
+      allow update: if isAdmin() &&
+                       isValidId(requestId) &&
+                       isValidRedeemRequest(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().rewardId == existing().rewardId &&
+                       incoming().coinsSpent == existing().coinsSpent &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 11. Top Winners Leaderboards (Daily / Weekly / Monthly / All-Time)
+    // ---------------------------------------------------------
+    function canWriteLeaderboard(entryId) {
+      return isSignedIn() && isValidId(entryId) && isValidLeaderboardEntry(incoming()) && (
+        isAdmin() ||
+        (
+          incoming().userId == request.auth.uid &&
+          incoming().excluded == false &&
+          incoming().verifiedCoinsWon <= 500
+        ) ||
+        (
+          incoming().excluded == false &&
+          incoming().verifiedCoinsWon <= 500 &&
+          existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+          getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerId == incoming().userId
+        )
+      );
+    }
+
+    function canUpdateLeaderboard(entryId) {
+      return isSignedIn() && isValidId(entryId) && isValidLeaderboardEntry(incoming()) &&
+             incoming().userId == existing().userId &&
+             incoming().periodKey == existing().periodKey &&
+             incoming().createdAt == existing().createdAt && (
+               isAdmin() ||
+               (
+                 incoming().userId == request.auth.uid &&
+                 existing().excluded == false &&
+                 incoming().excluded == false &&
+                 incoming().verifiedCoinsWon >= existing().verifiedCoinsWon &&
+                 incoming().verifiedCoinsWon - existing().verifiedCoinsWon <= 500 &&
+                 incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'verifiedCoinsWon', 'updatedAt'])
+               ) ||
+               (
+                 existing().excluded == false &&
+                 incoming().excluded == false &&
+                 incoming().verifiedCoinsWon > existing().verifiedCoinsWon &&
+                 incoming().verifiedCoinsWon - existing().verifiedCoinsWon <= 500 &&
+                 existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+                 getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerId == existing().userId &&
+                 incoming().diff(existing()).affectedKeys().hasOnly(['verifiedCoinsWon', 'updatedAt'])
+               )
+             );
+    }
+
+    match /leaderboard_daily/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && (resource.data.excluded == false || isAdmin());
+      allow list: if isSignedIn() && (resource.data.excluded == false || isAdmin());
+      allow create: if canWriteLeaderboard(entryId);
+      allow update: if canUpdateLeaderboard(entryId);
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    match /leaderboard_weekly/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && (resource.data.excluded == false || isAdmin());
+      allow list: if isSignedIn() && (resource.data.excluded == false || isAdmin());
+      allow create: if canWriteLeaderboard(entryId);
+      allow update: if canUpdateLeaderboard(entryId);
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    match /leaderboard_monthly/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && (resource.data.excluded == false || isAdmin());
+      allow list: if isSignedIn() && (resource.data.excluded == false || isAdmin());
+      allow create: if canWriteLeaderboard(entryId);
+      allow update: if canUpdateLeaderboard(entryId);
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    match /leaderboard_all_time/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && (resource.data.excluded == false || isAdmin());
+      allow list: if isSignedIn() && (resource.data.excluded == false || isAdmin());
+      allow create: if canWriteLeaderboard(entryId);
+      allow update: if canUpdateLeaderboard(entryId);
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    // ---------------------------------------------------------
+    // 12. Admin Settings
+    // ---------------------------------------------------------
+    match /admin_settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId) && (settingId == 'app_config' || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(settingId) && isValidAdminSettings(incoming());
+      allow update: if isAdmin() && isValidId(settingId) && isValidAdminSettings(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'maintenanceMode', 'maintenanceMessage', 'spinEnabled', 'checkinEnabled',
+                         'referralsEnabled', 'tasksEnabled', 'redeemEnabled', 'referralRewardCoins',
+                         'dailyCheckinBaseCoins', 'appVersion', 'announcementBanner', 'emergencyStop', 'updatedAt'
+                       ]);
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 13. Notifications
+    // ---------------------------------------------------------
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) &&
+                    (resource.data.targetUserId == 'ALL' || resource.data.targetUserId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.targetUserId == 'ALL' || resource.data.targetUserId == request.auth.uid || isAdmin());
+      allow create: if isAdmin() && isValidId(notificationId) && isValidNotification(incoming());
+      allow update: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().targetUserId == existing().targetUserId && (
+                         isAdmin() ||
+                         (
+                           existing().targetUserId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+                         )
+                       );
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    // ---------------------------------------------------------
+    // 14. Audit Logs (Immutable)
+    // ---------------------------------------------------------
+    match /audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidAuditLog(incoming()) &&
+                       incoming().actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}

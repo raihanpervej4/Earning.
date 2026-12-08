@@ -1,0 +1,6 @@
+{
+  "name": "FF Rewards",
+  "description": "Gaming rewards platform with Daily Spin & Earn, Top Winners Leaderboard, Check-In, Referrals, Tasks, Wallet, Redeem Store, and Admin Panel. Created by Raihan Sir.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

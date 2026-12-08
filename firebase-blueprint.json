@@ -1,0 +1,364 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized administrator registry record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Admin Firebase Auth UID" },
+        "email": { "type": "string", "format": "email", "description": "Verified admin email" },
+        "grantedBy": { "type": "string", "description": "UID or system that granted admin role" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "email", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account profile with PII strictly isolated to owner and admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "Player display name" },
+        "email": { "type": "string", "format": "email", "description": "Google account email" },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL" },
+        "referralCode": { "type": "string", "description": "Unique shareable referral code" },
+        "referredBy": { "type": "string", "description": "Optional referrer UID" },
+        "ffUid": { "type": "string", "description": "Optional Free Fire player UID" },
+        "blocked": { "type": "boolean", "description": "Admin moderation flag" },
+        "spinsUsedToday": { "type": "integer", "description": "Spins consumed on lastSpinDateIst" },
+        "lastSpinDateIst": { "type": "string", "description": "IST calendar date YYYY-MM-DD" },
+        "checkinStreak": { "type": "integer", "description": "Consecutive daily check-in streak" },
+        "lastCheckinDateIst": { "type": "string", "description": "Last check-in IST calendar date" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "email", "referralCode", "blocked", "spinsUsedToday", "lastSpinDateIst", "checkinStreak", "lastCheckinDateIst", "createdAt", "updatedAt"]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "Server-validated coin balance and lifetime accounting for a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner UID" },
+        "availableCoins": { "type": "integer", "description": "Spendable coins" },
+        "totalEarned": { "type": "integer", "description": "Lifetime coins earned" },
+        "totalRedeemed": { "type": "integer", "description": "Lifetime coins redeemed" },
+        "pendingCoins": { "type": "integer", "description": "Coins reserved in pending redemptions" },
+        "todayEarned": { "type": "integer", "description": "Coins earned on todayDateIst" },
+        "todayDateIst": { "type": "string", "description": "IST calendar date YYYY-MM-DD" },
+        "verifiedWinCoins": { "type": "integer", "description": "Verified coins won excluding promo and refunds" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "availableCoins", "totalEarned", "totalRedeemed", "pendingCoins", "todayEarned", "todayDateIst", "verifiedWinCoins", "createdAt", "updatedAt"]
+    },
+    "CoinTransaction": {
+      "title": "CoinTransaction",
+      "description": "Immutable financial-style ledger entry for coin credits, holds, refunds, and admin adjustments.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner UID" },
+        "type": { "type": "string", "enum": ["SPIN", "CHECKIN", "REFERRAL", "TASK", "REDEEM_HOLD", "REDEEM_REFUND", "ADMIN_PROMO", "ADMIN_DEDUCT"] },
+        "amount": { "type": "integer", "description": "Signed or positive coin delta" },
+        "verifiedForLeaderboard": { "type": "boolean", "description": "True only for verified user wins" },
+        "reversed": { "type": "boolean", "description": "True if reversed or excluded by admin" },
+        "status": { "type": "string", "enum": ["COMPLETED", "PENDING", "REVERSED"] },
+        "referenceId": { "type": "string", "description": "Linked spin/task/redeem doc ID" },
+        "description": { "type": "string", "description": "Human readable transaction note" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "type", "amount", "verifiedForLeaderboard", "reversed", "status", "referenceId", "description", "createdAt"]
+    },
+    "SpinConfig": {
+      "title": "SpinConfig",
+      "description": "Admin-managed Spin & Earn wheel configuration and daily spin limit.",
+      "type": "object",
+      "properties": {
+        "dailySpinLimit": { "type": "integer", "description": "Daily free spins per user resetting at 12:00 AM IST" },
+        "enabled": { "type": "boolean", "description": "Global spin availability switch" },
+        "segments": { "type": "array", "description": "Wheel reward segments with label, coins, weight, colorHex, special" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["dailySpinLimit", "enabled", "segments", "createdAt", "updatedAt"]
+    },
+    "SpinRecord": {
+      "title": "SpinRecord",
+      "description": "Deterministic per-spin history record preventing duplicate spin claims.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateIst": { "type": "string" },
+        "spinIndex": { "type": "integer" },
+        "rewardLabel": { "type": "string" },
+        "coinsWon": { "type": "integer" },
+        "special": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dateIst", "spinIndex", "rewardLabel", "coinsWon", "special", "verified", "createdAt"]
+    },
+    "DailyCheckin": {
+      "title": "DailyCheckin",
+      "description": "Deterministic daily check-in claim record per user per IST date.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateIst": { "type": "string" },
+        "streakDay": { "type": "integer" },
+        "coinsAwarded": { "type": "integer" },
+        "bonusAwarded": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dateIst", "streakDay", "coinsAwarded", "bonusAwarded", "createdAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Verified referral link between referrer and referred user with anti-fraud status.",
+      "type": "object",
+      "properties": {
+        "referrerId": { "type": "string" },
+        "referredUserId": { "type": "string" },
+        "referredUserName": { "type": "string" },
+        "referralCode": { "type": "string" },
+        "rewardCoins": { "type": "integer" },
+        "status": { "type": "string", "enum": ["VERIFIED", "FLAGGED", "PENDING"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referrerId", "referredUserId", "referredUserName", "referralCode", "rewardCoins", "status", "createdAt", "updatedAt"]
+    },
+    "ReferralCodeLookup": {
+      "title": "ReferralCodeLookup",
+      "description": "Non-PII lookup table mapping a referral code to its owner UID.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ownerUid", "ownerName", "createdAt"]
+    },
+    "TaskItem": {
+      "title": "TaskItem",
+      "description": "Daily, special, or custom admin task offering coin rewards.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string", "enum": ["DAILY", "SPECIAL", "CUSTOM"] },
+        "rewardCoins": { "type": "integer" },
+        "actionLabel": { "type": "string" },
+        "active": { "type": "boolean" },
+        "maxCompletionsPerUser": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "category", "rewardCoins", "actionLabel", "active", "maxCompletionsPerUser", "createdAt", "updatedAt"]
+    },
+    "TaskCompletion": {
+      "title": "TaskCompletion",
+      "description": "Verified task completion record preventing duplicate claims.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "taskId": { "type": "string" },
+        "taskTitle": { "type": "string" },
+        "coinsAwarded": { "type": "integer" },
+        "dateIst": { "type": "string" },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "taskId", "taskTitle", "coinsAwarded", "dateIst", "verified", "createdAt"]
+    },
+    "RewardItem": {
+      "title": "RewardItem",
+      "description": "Redeemable Free Fire or Gift Card reward item managed by Admin.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "category": { "type": "string", "enum": ["FREE_FIRE", "GIFT_CARDS"] },
+        "subcategory": { "type": "string", "enum": ["DIAMONDS", "WEEKLY_MEMBERSHIP", "MONTHLY_MEMBERSHIP", "GOOGLE_PLAY"] },
+        "requiredCoins": { "type": "integer" },
+        "imageKey": { "type": "string", "enum": ["diamonds", "membership", "giftcard"] },
+        "available": { "type": "boolean" },
+        "stockCount": { "type": "integer" },
+        "featured": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subtitle", "category", "subcategory", "requiredCoins", "imageKey", "available", "stockCount", "featured", "createdAt", "updatedAt"]
+    },
+    "RedeemRequest": {
+      "title": "RedeemRequest",
+      "description": "User reward redemption request with atomic coin reservation and manual admin fulfillment.",
+      "type": "object",
+      "properties": {
+        "requestCode": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "rewardId": { "type": "string" },
+        "rewardTitle": { "type": "string" },
+        "rewardCategory": { "type": "string" },
+        "coinsSpent": { "type": "integer" },
+        "deliveryTarget": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "COMPLETED"] },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestCode", "userId", "userName", "rewardId", "rewardTitle", "rewardCategory", "coinsSpent", "deliveryTarget", "status", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII verified winner leaderboard entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "periodKey": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "verifiedCoinsWon": { "type": "integer" },
+        "excluded": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "periodKey", "displayName", "verifiedCoinsWon", "excluded", "createdAt", "updatedAt"]
+    },
+    "AdminSettings": {
+      "title": "AdminSettings",
+      "description": "Global application settings, feature flags, and maintenance mode controls.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string" },
+        "spinEnabled": { "type": "boolean" },
+        "checkinEnabled": { "type": "boolean" },
+        "referralsEnabled": { "type": "boolean" },
+        "tasksEnabled": { "type": "boolean" },
+        "redeemEnabled": { "type": "boolean" },
+        "referralRewardCoins": { "type": "integer" },
+        "dailyCheckinBaseCoins": { "type": "integer" },
+        "appVersion": { "type": "string" },
+        "announcementBanner": { "type": "string" },
+        "emergencyStop": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maintenanceMode", "maintenanceMessage", "spinEnabled", "checkinEnabled", "referralsEnabled", "tasksEnabled", "redeemEnabled", "referralRewardCoins", "dailyCheckinBaseCoins", "appVersion", "announcementBanner", "emergencyStop", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Broadcast announcement or user-specific reward notification.",
+      "type": "object",
+      "properties": {
+        "targetUserId": { "type": "string", "description": "'ALL' for broadcasts or specific user UID" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "category": { "type": "string", "enum": ["ANNOUNCEMENT", "REWARD_UPDATE", "SYSTEM"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetUserId", "title", "message", "category", "read", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable admin action and security audit log.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetType", "targetId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted admin role registry"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles with PII isolated to owner and admin"
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "User coin wallets"
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/CoinTransaction" },
+      "description": "Verified coin transaction ledger"
+    },
+    "/spin_config/{configId}": {
+      "schema": { "$ref": "#/entities/SpinConfig" },
+      "description": "Daily Spin & Earn configuration"
+    },
+    "/spin_history/{spinId}": {
+      "schema": { "$ref": "#/entities/SpinRecord" },
+      "description": "Deterministic per-spin history records"
+    },
+    "/daily_checkins/{checkinId}": {
+      "schema": { "$ref": "#/entities/DailyCheckin" },
+      "description": "Deterministic daily check-in claims"
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Verified referral records"
+    },
+    "/referral_codes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeLookup" },
+      "description": "Non-PII referral code lookup"
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/TaskItem" },
+      "description": "Daily, special, and custom admin tasks"
+    },
+    "/task_completions/{completionId}": {
+      "schema": { "$ref": "#/entities/TaskCompletion" },
+      "description": "Deterministic task completion claims"
+    },
+    "/rewards/{rewardId}": {
+      "schema": { "$ref": "#/entities/RewardItem" },
+      "description": "Redeem Store reward catalog"
+    },
+    "/redeem_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/RedeemRequest" },
+      "description": "Reward redemption requests"
+    },
+    "/leaderboard_daily/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Daily verified Top Winners leaderboard"
+    },
+    "/leaderboard_weekly/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Weekly verified Top Winners leaderboard"
+    },
+    "/leaderboard_monthly/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Monthly verified Top Winners leaderboard"
+    },
+    "/leaderboard_all_time/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "All-time verified Top Winners leaderboard"
+    },
+    "/admin_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AdminSettings" },
+      "description": "Global app settings and emergency controls"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Announcements and user notifications"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable admin audit logs"
+    }
+  }
+}
