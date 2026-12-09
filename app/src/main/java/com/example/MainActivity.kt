@@ -102,6 +102,7 @@ import com.example.ui.theme.TextSecondary
 import com.example.viewmodel.AdminViewModel
 import com.example.viewmodel.MainViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
@@ -132,6 +133,37 @@ private enum class SecondaryScreen {
 
 @Composable
 private fun FFRewardsAppRoot() {
+    val context = LocalContext.current
+    val isFirebaseReady = remember(context) {
+        FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
+    }
+    if (!isFirebaseReady) {
+        AnimatedGamingBackground {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                LiquidGlassCard(accentBorder = GlassBorderGold) {
+                    Text(
+                        text = "Firebase Config Required",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = GoldenYellow,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "This APK was built without app/google-services.json. Add GOOGLE_SERVICES_JSON in GitHub Actions Secrets (or download the pre-configured APK from AI Studio) to enable Sign-In and Firestore.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                }
+            }
+        }
+        return
+    }
+
     val auth = Firebase.auth
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val user = currentUser
